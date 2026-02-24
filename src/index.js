@@ -161,15 +161,26 @@ app.use(authGateway);
 
 app.get("/metrics/dau", async (req, res) => {
   try {
+    // 默认使用北京时间 (UTC+8) 的日期
+    const getBeijingDate = () => {
+      const now = new Date();
+      // 直接基于 UTC 时间戳加 8 小时，得到北京时间的时间值
+      // toISOString() 总是输出 UTC 时间，所以我们把时间戳平移 8 小时，
+      // 这样输出的字符串就是北京时间
+      const beijingTime = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+      return beijingTime.toISOString().slice(0, 10);
+    };
+
     const date = req.query.date
       ? String(req.query.date).trim()
-      : new Date().toISOString().slice(0, 10);
+      : getBeijingDate();
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       res.status(400).json({ status: "error", message: "date 格式不正确，应为 YYYY-MM-DD" });
       return;
     }
 
+    // 统计日活：只要当天有任何日志记录的用户都算活跃，不再限制 event_type
     const [rows] = await pool.query(
       `SELECT COUNT(DISTINCT CASE
         WHEN user_id > 0 THEN CONCAT('u', user_id)
@@ -177,7 +188,7 @@ app.get("/metrics/dau", async (req, res) => {
         ELSE NULL
       END) AS dau
       FROM event_logs
-      WHERE day_date = ? AND event_type = 'user_enter_app'`,
+      WHERE day_date = ?`,
       [date]
     );
 
